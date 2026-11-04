@@ -21,7 +21,8 @@ type Result struct {
 
 // Merge adds found files that are not listed yet to their categories in s,
 // marked as found by a scan. Files of categories the user removed are
-// skipped; Applications and Other are created when needed.
+// skipped; Applications and Other are created when needed unless the user
+// turned them off.
 func Merge(s *config.Structure, found []Found) Result {
 	var r Result
 	index := s.Index()
@@ -31,7 +32,7 @@ func Merge(s *config.Structure, found []Found) Result {
 		switch {
 		case index.Covers(f.Path) || s.Ignored(f.Path):
 			r.Known++
-		case s.Category(f.Category) == nil && f.Category != Apps && f.Category != Other:
+		case s.Category(f.Category) == nil && (Names[f.Category] == "" || s.IsTurnedOff(f.Category)):
 			r.Skipped++
 		default:
 			fresh = append(fresh, f)

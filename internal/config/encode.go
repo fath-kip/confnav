@@ -119,6 +119,14 @@ func encode(cfg Config) []byte {
 		}
 		b.WriteString("]\n")
 	}
+	b.WriteString("\n")
+	comment(&b, "", "Categories a scan creates by itself (\"apps\", \"other\") that you turned off;\n"+
+		"a scan won't create them again. Turn them back on in preferences (shift+p).")
+	parts := make([]string, len(s.TurnedOff))
+	for i, id := range s.TurnedOff {
+		parts[i] = quote(id)
+	}
+	fmt.Fprintf(&b, "turned_off = [%s]\n", strings.Join(parts, ", "))
 	for _, f := range s.Categories {
 		writeFolder(&b, "category_structure.category", f, "")
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/fath-kip/confnav/internal/editor"
 	"github.com/fath-kip/confnav/internal/fsinfo"
 	"github.com/fath-kip/confnav/internal/kind"
+	"github.com/fath-kip/confnav/internal/scan"
 	"github.com/fath-kip/confnav/internal/tree"
 	"github.com/fath-kip/confnav/internal/xdg"
 )
@@ -549,9 +550,11 @@ func (m *Model) remove(n *tree.Node) {
 		if n.Parent == nil && f.Catalog != "" && m.opt.Catalog.Category(f.Catalog) != nil {
 			body += " You can add the built-in category back in preferences (" + m.keys.label("preferences") + ")."
 		}
+		if n.Parent == nil && scan.Names[f.Catalog] != "" {
+			body += " A scan won't create it again; turn it back on in preferences (" + m.keys.label("preferences") + ")."
+		}
 		m.openDialog(&confirm{title: "Remove " + n.Name + "?", body: body, yes: func(m *Model) tea.Cmd {
-			st.AddIgnore(f.ScannedPaths()...)
-			st.RemoveFolder(n.ParentFolder(), f)
+			m.dropFolder(n.ParentFolder(), f)
 			m.saveConfig("Removed " + n.Name)
 			return nil
 		}})
@@ -570,6 +573,52 @@ func (m *Model) remove(n *tree.Node) {
 			return nil
 		}})
 	}
+}
+
+// dropFolder removes f from parent. Paths a scan added are remembered so a
+// new scan skips them, and a removed Applications or Other is turned off so
+// a scan doesn't create it again.
+func (m *Model) dropFolder(parent, f *config.Folder) {
+	st := &m.cfg.Structure
+	st.AddIgnore(f.ScannedPaths()...)
+	st.RemoveFolder(parent, f)
+	if parent == nil && scan.Names[f.Catalog] != "" {
+		st.SetTurnedOff(f.Catalog, true)
+	}
+}
+
+// reorder moves n delta places among its neighbours of the same kind:
+// folders among folders, entries among entries.
+func (m *Model) reorder(n *tree.Node, delta int) {
+	if n == nil || n.Origin != tree.Config {
+		m.fail("Only categories, folders and entries in your list can be moved")
+		return
+	}
+	st := &m.cfg.Structure
+	var ok bool
+	var match func(*tree.Node) bool
+	if f := n.Folder; f != nil {
+		ok = st.MoveFolder(n.ParentFolder(), f, delta)
+		match = func(t *tree.Node) bool { return t.Folder == f }
+	} else {
+		e := n.Entry
+		ok = st.MoveEntry(n.ParentFolder(), e, delta)
+		match = func(t *tree.Node) bool { return t.Entry == e }
+	}
+	dir, end := "up", "top"
+	if delta > 0 {
+		dir, end = "down", "bottom"
+	}
+	if !ok {
+		where := "its folder"
+		if n.Parent == nil {
+			where = "the list"
+		}
+		m.setStatus(sHint, "Already at the "+end+" of "+where)
+		return
+	}
+	m.saveConfig("Moved " + n.Name + " " + dir)
+	m.selectWhere(match)
 }
 
 // yank copies the full path to the clipboard with an OSC 52 escape

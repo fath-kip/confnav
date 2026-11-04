@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,7 @@ name = "Systemd"
 var special = map[string]tea.KeyType{
 	"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp,
 	"tab": tea.KeyTab, "backspace": tea.KeyBackspace, "left": tea.KeyLeft,
+	"shift+up": tea.KeyShiftUp, "shift+down": tea.KeyShiftDown,
 }
 
 // press sends keys; multi-letter names are special keys, everything else is typed.
@@ -405,9 +407,10 @@ func TestFirstRunPreferences(t *testing.T) {
 	}
 	e.press("n", "a", "n", "o", "enter")
 	e.has(t, "Welcome to confnav! · 2/4", "Which categories do you want in the list?",
-		"[x] DNS (2 files)", "[x] Kernel (1 files)", "3 of 3 selected", "your own and change their files", "[category_structure]")
+		"[x] DNS (2 files)", "[x] Kernel (1 files)", "[x] Applications (a scan adds ~/.config",
+		"[x] Other (a scan adds the rest of /etc here)", "5 of 5 selected", "Applications and Other are filled by scans", "your own and change their files", "[category_structure]")
 	e.press(" ") // untick DNS
-	e.has(t, "[ ] DNS (2 files)", "2 of 3 selected")
+	e.has(t, "[ ] DNS (2 files)", "4 of 5 selected")
 	e.press("enter")
 	e.has(t, "3/4", "Show files that don't exist on this system?", "Missing files are", "shift+m")
 	e.press("down", "enter")
@@ -513,6 +516,104 @@ func TestScanAddsFoundFiles(t *testing.T) {
 	e.press("y")
 	e.m.Update(e.press("F")())
 	e.has(t, "Scan added 0 file(s) (3 already listed, 1 skipped")
+}
+
+func TestTurnOffScanCategories(t *testing.T) {
+	e := setup(t, false)
+	e.m.runScan = func(r scan.Roots) []scan.Found {
+		return []scan.Found{
+			{Path: e.home + "/.config/foo/foo.conf", Category: scan.Apps, Folder: "foo"},
+			{Path: e.etc + "/foo/foo.conf", Category: scan.Other, Folder: "foo"},
+		}
+	}
+	st := &e.m.cfg.Structure
+	e.prefsToCategories(t)
+	e.has(t, "[x] Applications (a scan adds", "[x] Other (a scan adds")
+	e.press("down", "down", "down", "down", " ", "enter", "enter", "enter") // untick Other
+	if !reflect.DeepEqual(st.TurnedOff, []string{scan.Other}) || e.m.mode != modeNormal {
+		t.Fatalf("turned_off = %v\n%s", st.TurnedOff, e.screen())
+	}
+	if got := readFile(t, config.Path()); !strings.Contains(got, `turned_off = ["other"]`) {
+		t.Errorf("turned_off not saved:\n%s", got)
+	}
+
+	e.m.cfg.ScanAs = config.ScanUser
+	e.m.Update(e.press("F")())
+	e.has(t, "Scan added 1 file(s) (0 already listed, 1 skipped", "Applications (1)")
+	if st.Category(scan.Other) != nil {
+		t.Fatal("a scan created Other although it is turned off")
+	}
+
+	// Unticking a category that is in the list asks first.
+	e.prefsToCategories(t)
+	e.has(t, "[x] Applications (1 files from scans)", "[ ] Other (a scan adds")
+	e.press("down", "down", "down", " ", "enter", "enter", "enter")
+	e.has(t, "Remove the category Applications?")
+	e.press("y")
+	if st.Category(scan.Apps) != nil || !st.IsTurnedOff(scan.Apps) {
+		t.Fatalf("Applications should be gone and off: %v", st.TurnedOff)
+	}
+
+	// Ticking turns them back on; removing one with d turns it off again.
+	e.prefsToCategories(t)
+	e.press("down", "down", "down", " ", "down", " ", "enter", "enter", "enter")
+	if len(st.TurnedOff) != 0 {
+		t.Fatalf("turned_off = %v", st.TurnedOff)
+	}
+	e.m.Update(e.press("F")())
+	e.goTo(t, "Other")
+	e.press("d")
+	e.has(t, "A scan won't create it again")
+	e.press("y")
+	if st.Category(scan.Other) != nil || !st.IsTurnedOff(scan.Other) {
+		t.Errorf("d should remove Other and turn it off: %v", st.TurnedOff)
+	}
+}
+
+func TestReorder(t *testing.T) {
+	e := setup(t, false)
+	order := func() string {
+		var out []string
+		for _, f := range e.m.cfg.Structure.Categories {
+			out = append(out, f.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	e.goTo(t, "DNS")
+	e.press("K")
+	if order() != "DNS,My Configs,Kernel,Systemd" || e.m.current().Name != "DNS" {
+		t.Fatalf("order %s, cursor on %s", order(), e.m.current().Name)
+	}
+	e.has(t, "Moved DNS up")
+	if got, _, _ := config.Load(config.Path()); got.Structure.Categories[0].Name != "DNS" {
+		t.Error("the new order was not saved")
+	}
+	e.press("K")
+	e.has(t, "Already at the top of the list")
+	e.press("shift+down", "shift+down")
+	if order() != "My Configs,Kernel,DNS,Systemd" {
+		t.Errorf("order %s", order())
+	}
+
+	e.press("enter") // expand DNS
+	e.goTo(t, "hosts")
+	e.press("J")
+	if dns := e.m.cfg.Structure.Category("dns"); dns.Entries[1].Name != "hosts" || e.m.current().Name != "hosts" {
+		t.Errorf("hosts should be second in DNS, cursor on %s", e.m.current().Name)
+	}
+	e.press("J")
+	e.has(t, "Already at the bottom of its folder")
+
+	e.goTo(t, "Kernel")
+	e.press("enter")
+	e.goTo(t, "sysctl.d")
+	e.press("enter")
+	e.goTo(t, "99-swappiness.conf")
+	e.press("K")
+	e.has(t, "Only categories, folders and entries in your list can be moved")
+	e.goTo(t, "Recent")
+	e.press("J")
+	e.has(t, "Only categories, folders and entries in your list can be moved")
 }
 
 func TestRemoveUserFolder(t *testing.T) {

@@ -223,6 +223,10 @@ func (m *Model) updateNormal(msg tea.KeyMsg) tea.Cmd {
 		m.copyOrMove(n, false)
 	case "move":
 		m.copyOrMove(n, true)
+	case "move_up":
+		m.reorder(n, -1)
+	case "move_down":
+		m.reorder(n, 1)
 	case "remove":
 		m.remove(n)
 	case "toggle_missing":

@@ -172,3 +172,22 @@ func TestMerge(t *testing.T) {
 		t.Errorf("a second merge added %d entries again", r.Added)
 	}
 }
+
+func TestMergeTurnedOff(t *testing.T) {
+	s := &config.Structure{TurnedOff: []string{Apps, Other},
+		Categories: []*config.Folder{{Catalog: Apps, Name: "Applications"}}}
+	found := []Found{
+		{Path: "/home/u/.config/foo/foo.conf", Category: Apps, Folder: "foo"},
+		{Path: "/etc/foo/a.conf", Category: Other, Folder: "foo"},
+	}
+	r := Merge(s, found)
+	if r != (Result{Added: 1, Skipped: 1}) {
+		t.Errorf("Merge = %+v", r)
+	}
+	if s.Category(Other) != nil {
+		t.Error("a turned off Other was created")
+	}
+	if s.Category(Apps).Count() != 1 {
+		t.Error("a listed Applications should get its files even when marked off")
+	}
+}

@@ -44,7 +44,7 @@ func (m *Model) helpSections() []helpSection {
 		{"Open", m.actions("open", "open_with", "editor", "settings"),
 			"Files you can't write open with sudoedit, so your editor runs as you. " +
 				"sudoers, passwd and group open with visudo, vipw and vigr."},
-		{"Organise", m.actions("add", "edit", "copy", "move", "remove", "toggle_missing"),
+		{"Organise", m.actions("add", "edit", "copy", "move", "move_up", "move_down", "remove", "toggle_missing"),
 			"The + row at the bottom adds at the top level. Everything in the list is stored under " +
 				"[category_structure] in config.toml, so you can edit it there too."},
 		{"Find and set up", m.actions("search", "scan", "preferences", "yank", "refresh", "help", "quit"),

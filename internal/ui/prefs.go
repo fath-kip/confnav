@@ -9,6 +9,7 @@ import (
 
 	"github.com/fath-kip/confnav/internal/catalog"
 	"github.com/fath-kip/confnav/internal/config"
+	"github.com/fath-kip/confnav/internal/scan"
 )
 
 // prefs collects the answers of the preferences dialogs. Nothing changes
@@ -16,7 +17,7 @@ import (
 type prefs struct {
 	firstRun    bool
 	editor      string
-	cats        []string // catalog category IDs to have in the list
+	cats        []string // IDs of the categories to have, see prefCats
 	showMissing bool
 	scanAs      string // empty: don't scan now
 }
@@ -45,10 +46,15 @@ func (p *prefs) cancel(m *Model) {
 // files and scanning.
 func (m *Model) openPrefs(firstRun bool) {
 	p := &prefs{firstRun: firstRun, editor: m.cfg.Editor, showMissing: m.cfg.ShowMissing}
-	for _, cat := range m.categories() {
+	st := &m.cfg.Structure
+	for _, c := range m.prefCats() {
 		// A new list starts with everything; later the list says what is in.
-		if len(m.cfg.Structure.Categories) == 0 || m.cfg.Structure.Category(cat.ID) != nil {
-			p.cats = append(p.cats, cat.ID)
+		on := len(st.Categories) == 0 || st.Category(c.id) != nil
+		if c.scanOnly {
+			on = st.Category(c.id) != nil || !st.IsTurnedOff(c.id)
+		}
+		if on {
+			p.cats = append(p.cats, c.id)
 		}
 	}
 	m.editorPicker(p.title(1), "Which editor should open your files?",
@@ -72,18 +78,51 @@ func (m *Model) categories() []*catalog.Category {
 	return out
 }
 
+// prefCat is a category offered in the preferences: a catalog topic, or
+// Applications or Other, which a scan creates by itself.
+type prefCat struct {
+	id, name string
+	files    int // catalog files for this system
+	scanOnly bool
+}
+
+// scanOnlyDesc says what a scan puts into Applications and Other.
+var scanOnlyDesc = map[string]string{
+	scan.Apps:  "a scan adds ~/.config and dotfiles here",
+	scan.Other: "a scan adds the rest of /etc here",
+}
+
+func (m *Model) prefCats() []prefCat {
+	var out []prefCat
+	for _, cat := range m.categories() {
+		out = append(out, prefCat{id: cat.ID, name: cat.Name, files: cat.Count(m.opt.Family)})
+	}
+	for _, id := range []string{scan.Apps, scan.Other} {
+		out = append(out, prefCat{id: id, name: scan.Names[id], scanOnly: true})
+	}
+	return out
+}
+
 func (m *Model) prefsCategories(p *prefs) {
-	cats := m.categories()
+	cats := m.prefCats()
 	items := make([]string, len(cats))
 	checked := make([]bool, len(cats))
-	for i, cat := range cats {
-		items[i] = fmt.Sprintf("%s (%d files)", cat.Name, cat.Count(m.opt.Family))
-		checked[i] = slices.Contains(p.cats, cat.ID)
+	for i, c := range cats {
+		switch have := m.cfg.Structure.Category(c.id); {
+		case !c.scanOnly:
+			items[i] = fmt.Sprintf("%s (%d files)", c.name, c.files)
+		case have != nil:
+			items[i] = fmt.Sprintf("%s (%d files from scans)", c.name, have.Count())
+		default:
+			items[i] = fmt.Sprintf("%s (%s)", c.name, scanOnlyDesc[c.id])
+		}
+		checked[i] = slices.Contains(p.cats, c.id)
 	}
 	m.openDialog(&checklist{
 		title:    p.title(2),
 		subtitle: "Which categories do you want in the list?",
-		note: "After setup you can rename or remove these categories, add your own and change their files: " +
+		note: "Applications and Other are filled by scans; untick them and a scan leaves those files out. " +
+			"After setup you can rename or remove these categories, add your own and change their files: " +
 			"in the list (" + m.keys.label("add") + " add, " + m.keys.label("edit") + " rename, " +
 			m.keys.label("remove") + " remove, " + m.keys.label("copy") + "/" + m.keys.label("move") +
 			" copy/move) or under [category_structure] in config.toml. Come back here (" +
@@ -94,7 +133,7 @@ func (m *Model) prefsCategories(p *prefs) {
 			p.cats = nil
 			for i, ok := range checked {
 				if ok {
-					p.cats = append(p.cats, cats[i].ID)
+					p.cats = append(p.cats, cats[i].id)
 				}
 			}
 			m.prefsMissing(p)
@@ -136,7 +175,7 @@ var scanChoices = []struct{ label, as string }{
 // scanNote explains the two ways of scanning.
 const scanNote = "A scan looks through /etc, the boot loader, ~/.config and your dotfiles for configuration " +
 	"files that are not listed yet and adds them to the matching categories (others go to " +
-	"Applications and Other). As root it also sees directories only root can read, such as " +
+	"Applications and Other, unless you turned them off). As root it also sees directories only root can read, such as " +
 	"/etc/NetworkManager/system-connections and /etc/sudoers.d. Opening files is not affected: " +
 	"files you can't write always open through sudoedit."
 
@@ -162,18 +201,23 @@ func (m *Model) prefsScan(p *prefs) {
 	})
 }
 
-// applyPrefs saves the answers. Categories that were ticked are added from
-// the catalog; removing unticked ones needs a confirmation, except on the
+// applyPrefs saves the answers. Catalog categories that were ticked are
+// added; Applications and Other are turned on or off for scans. Removing
+// unticked categories from the list needs a confirmation, except on the
 // first run.
 func (m *Model) applyPrefs(p *prefs) tea.Cmd {
 	st := &m.cfg.Structure
 	empty := len(st.Categories) == 0 && len(st.Entries) == 0
 	var removed []*config.Folder
-	for _, cat := range m.categories() {
-		want, have := slices.Contains(p.cats, cat.ID), st.Category(cat.ID)
+	for _, c := range m.prefCats() {
+		want, have := slices.Contains(p.cats, c.id), st.Category(c.id)
 		switch {
+		case c.scanOnly && want:
+			st.SetTurnedOff(c.id, false) // a scan creates it when it finds something
+		case c.scanOnly && have == nil:
+			st.SetTurnedOff(c.id, true)
 		case want && have == nil:
-			st.Categories = append(st.Categories, m.opt.Catalog.Seed(m.opt.Family, []string{cat.ID})...)
+			st.Categories = append(st.Categories, m.opt.Catalog.Seed(m.opt.Family, []string{c.id})...)
 		case !want && have != nil:
 			removed = append(removed, have)
 		}
@@ -185,8 +229,7 @@ func (m *Model) applyPrefs(p *prefs) tea.Cmd {
 	apply := func(m *Model, drop bool) tea.Cmd {
 		if drop {
 			for _, f := range removed {
-				st.AddIgnore(f.ScannedPaths()...)
-				st.RemoveFolder(nil, f)
+				m.dropFolder(nil, f)
 			}
 		}
 		m.cfg.Editor, m.cfg.ShowMissing = p.editor, p.showMissing

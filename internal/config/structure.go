@@ -15,7 +15,10 @@ import (
 type Structure struct {
 	// Ignore lists paths the user removed after a scan, so a new scan
 	// does not bring them back.
-	Ignore     []string  `toml:"ignore"`
+	Ignore []string `toml:"ignore"`
+	// TurnedOff lists the categories a scan creates by itself ("apps",
+	// "other") that the user turned off, so a scan does not create them.
+	TurnedOff  []string  `toml:"turned_off"`
 	Categories []*Folder `toml:"category"`
 	// Entries are files, directories and globs added at the top level.
 	Entries []*Entry `toml:"entry"`
@@ -98,6 +101,27 @@ func (s *Structure) RemoveEntry(parent *Folder, e *Entry) bool {
 		return false
 	}
 	*l = slices.Delete(*l, i, i+1)
+	return true
+}
+
+// MoveFolder swaps f with its neighbour delta places away in parent (nil:
+// the top level). It reports false when f is already at that end.
+func (s *Structure) MoveFolder(parent, f *Folder, delta int) bool {
+	return swap(*s.folders(parent), f, delta)
+}
+
+// MoveEntry swaps e with its neighbour delta places away in parent.
+func (s *Structure) MoveEntry(parent *Folder, e *Entry, delta int) bool {
+	return swap(*s.entries(parent), e, delta)
+}
+
+func swap[T comparable](l []T, v T, delta int) bool {
+	i := slices.Index(l, v)
+	j := i + delta
+	if i < 0 || j < 0 || j >= len(l) {
+		return false
+	}
+	l[i], l[j] = l[j], l[i]
 	return true
 }
 
@@ -232,5 +256,18 @@ func (s *Structure) AddIgnore(paths ...string) {
 		if !s.Ignored(fsinfo.Expand(p)) {
 			s.Ignore = append(s.Ignore, p)
 		}
+	}
+}
+
+// IsTurnedOff reports whether the user turned off the category id.
+func (s *Structure) IsTurnedOff(id string) bool { return slices.Contains(s.TurnedOff, id) }
+
+// SetTurnedOff turns the category id off or back on.
+func (s *Structure) SetTurnedOff(id string, off bool) {
+	switch has := s.IsTurnedOff(id); {
+	case off && !has:
+		s.TurnedOff = append(s.TurnedOff, id)
+	case !off && has:
+		s.TurnedOff = slices.DeleteFunc(s.TurnedOff, func(t string) bool { return t == id })
 	}
 }

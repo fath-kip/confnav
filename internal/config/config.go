@@ -96,6 +96,8 @@ var DefaultKeys = []Binding{
 	{"edit", KeyList{"r"}, "rename or edit"},
 	{"copy", KeyList{"c"}, "copy to another folder"},
 	{"move", KeyList{"m"}, "move to another folder"},
+	{"move_up", KeyList{"K", "shift+up"}, "move up among its neighbours"},
+	{"move_down", KeyList{"J", "shift+down"}, "move down among its neighbours"},
 	{"remove", KeyList{"d", "delete"}, "remove from the list (files on disk are never touched)"},
 	{"toggle_missing", KeyList{"M"}, "show or hide files that don't exist on this system"},
 	{"yank", KeyList{"y"}, "copy the path to the clipboard"},
@@ -175,6 +177,12 @@ func Load(path string) (Config, Info, error) {
 // normalize fills defaults in a hand-edited structure and rejects what
 // confnav could not show.
 func normalize(s *Structure) error {
+	if len(s.Ignore) == 0 {
+		s.Ignore = nil
+	}
+	if len(s.TurnedOff) == 0 {
+		s.TurnedOff = nil
+	}
 	entry := func(e *Entry, where string) error {
 		if e.Path == "" {
 			return fmt.Errorf("%sentry %q has no path", where, e.Name)

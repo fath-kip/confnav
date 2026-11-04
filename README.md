@@ -12,7 +12,8 @@ in your editor, through `sudoedit` when the file belongs to root.
 
 - **Built-in catalog** of ~90 files and directories per distribution: DNS, network, systemd, boot,
   packages, filesystems, kernel, users & auth, SSH, firewall, locale, shell, desktop and audio.
-  Only the entries for your distribution are shown, and files that don't exist on your system are greyed out.
+  Only the entries for your distribution are shown, and files that don't exist on your system are
+  greyed out.
 - **Opens files the safe way.** Files you can't write go through `sudoedit`, so your editor runs
   as you rather than root. `sudoers`, `passwd` and `group` always open with `visudo`, `vipw` and `vigr`.
 - **Starts from defaults.** When a file such as `/etc/systemd/journald.conf` doesn't exist yet but your
@@ -24,16 +25,18 @@ in your editor, through `sudoedit` when the file belongs to root.
 - **Guided first start**: confnav asks for your editor, which categories you want, whether to show
   files you don't have and whether to scan the system. `shift+p` brings these preferences back.
 - **Finds what the catalog doesn't know**: a scan (`shift+f`) looks through `/etc`, the boot loader,
-  `~/.config` and your dotfiles and adds the configuration files it finds to the matching categories;
-  the rest goes to *Applications* (per app) and *Other*. As root (through `sudo`) it also sees
-  directories only root can read. Backups, keys, certificates, caches and binary files are skipped.
+  `~/.config` and your dotfiles, and adds the configuration files it finds to the matching categories;
+  the rest goes to *Applications* (per app) and *Other*, which you can turn off in the preferences.
+  As root (through `sudo`) it also sees directories only root can read. Backups, keys,
+  certificates, caches and binary files are skipped.
 - **Your own folders**: add folders, files, directories or globs anywhere, including the top level
-  (the `+` row at the bottom). Rename, copy, move or remove anything in the list.
-  confnav never deletes or changes files on disk.
+  (the `+` row at the bottom). Rename, copy, move, reorder (`shift+k` / `shift+j`) or remove anything
+  in the list. confnav never deletes or changes files on disk.
 - **Everything is in one file**: categories and their files live in `config.toml` next to the
   settings, with a comment on every line, so you can edit the list there too.
-- **Hide what you don't have**: `shift+m` hides every listed file that doesn't exist on your system
-  and shows them again. Install a package later and its files simply appear.
+- **Hide what you don't have**: `shift+m` hides the files of the built-in and scanned categories that
+  don't exist on your system, and shows them again; files you added yourself always stay. Install a
+  package later and its files simply appear.
 - **Its own settings are one key away**: `shift+s` opens confnav's config file. Save it and the new
   settings, key bindings included, apply immediately.
 - **Recent** list of the files you opened last, plus fuzzy **search** over everything.
@@ -59,7 +62,8 @@ Download the package for your system from the
 | Fedora, Nobara | `sudo dnf install ./confnav-*.x86_64.rpm` |
 | Any Linux | `tar xzf confnav_*_linux_amd64.tar.gz && sudo install confnav /usr/local/bin/` |
 
-ARM64 (`aarch64`) packages are published too. With Go installed you can also run
+The `.tar.gz` holds only the binary, README and license; it is not a package for `pacman`, `apt` or
+`dnf`. ARM64 (`aarch64`) packages are published too. With Go installed you can also run
 `go install github.com/fath-kip/confnav/cmd/confnav@latest`.
 
 ## Usage
@@ -70,12 +74,14 @@ confnav dns           start with a search for "dns"
 confnav --list        print your list (category, name, kind, state, path)
 confnav --scan        print the configuration files a scan finds (sudo confnav --scan for everything)
 confnav --distro fedora   use another distribution's catalog for new categories
+confnav --version     print the version
 ```
 
 | Key | Action |
 |---|---|
 | `↑`/`k` `↓`/`j` | move |
 | `←`/`h` `→`/`l` | collapse / expand, or go to parent |
+| `home`/`g` `end`/`shift+g` `pgup` `pgdn` | top, bottom, page up / down |
 | `enter`, `space` | open the file, or toggle the folder |
 | `o` | open once with another editor |
 | `shift+e` | choose the default editor |
@@ -86,6 +92,7 @@ confnav --distro fedora   use another distribution's catalog for new categories
 | `a` | add a file, directory, glob or folder to the selected folder (`tab` completes paths) |
 | `r` | rename or edit |
 | `c` / `m` | copy / move to another folder |
+| `shift+k` / `shift+j` (`shift+↑` / `shift+↓`) | move a category, folder or entry up / down |
 | `d` | remove from the list (files on disk are never touched) |
 | `shift+m` | hide / show files that don't exist on this system |
 | `y` | copy the path to the clipboard (OSC 52, works over SSH) |
@@ -105,9 +112,9 @@ asks them again later.
 
 ![Choosing categories on first start](images/choose_categori.png)
 
-Everything is stored in `~/.config/confnav/config.toml`, which `shift+s` opens
-in your editor. Saving it applies the changes immediately; a file with an error keeps the previous
-settings and shows the error. Every setting and key has its explanation in a comment above it:
+Everything is stored in `~/.config/confnav/config.toml`, which `shift+s` opens in your editor.
+Saving it applies the changes immediately; a file with an error keeps the previous settings and
+shows the error. Every setting and key has its explanation in a comment above it:
 
 ```toml
 # Command that opens files, e.g. "micro", "nano", "vim", "nvim -p".
@@ -125,15 +132,17 @@ edit = ["r", "f2"]
 ```
 
 The actions are `up`, `down`, `collapse`, `expand`, `top`, `bottom`, `page_up`, `page_down`, `open`,
-`open_with`, `editor`, `settings`, `preferences`, `scan`, `add`, `edit`, `copy`, `move`, `remove`,
-`toggle_missing`, `yank`, `refresh`, `search`, `help` and `quit`. Actions you leave out keep their
-default keys; `ctrl+c` always quits. Unknown actions and keys bound twice are reported in the status line.
+`open_with`, `editor`, `settings`, `preferences`, `scan`, `add`, `edit`, `copy`, `move`, `move_up`,
+`move_down`, `remove`, `toggle_missing`, `yank`, `refresh`, `search`, `help` and `quit`. Actions you
+leave out keep their default keys; `ctrl+c` always quits. Unknown actions and keys bound twice are
+reported in the status line.
 
 The list itself is under `[category_structure]`, in the order it is shown:
 
 ```toml
 [category_structure]
 ignore = []                              # scan results you removed; a new scan skips them
+turned_off = ["other"]                   # Applications ("apps") or Other you turned off
 
 [[category_structure.category]]
 catalog = "dns"                          # the built-in topic; leave it out for your own

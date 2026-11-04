@@ -32,7 +32,8 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	want.Keys["edit"] = KeyList{"r", "f2"}
 	want.Keys["fly"] = KeyList{"z"} // unknown actions survive for the warning
 	want.Structure = Structure{
-		Ignore: []string{"/etc/gone.conf", `C:\odd "path"`},
+		Ignore:    []string{"/etc/gone.conf", `C:\odd "path"`},
+		TurnedOff: []string{"other"},
 		Categories: []*Folder{
 			{Catalog: "dns", Name: "DNS", Entries: []*Entry{
 				{Name: "hosts", Desc: "Static \"hosts\"\tand\nmore", Path: "/etc/hosts", Kind: kind.File, Hint: "none"},
@@ -183,5 +184,40 @@ func TestLoadBroken(t *testing.T) {
 	os.WriteFile(path, []byte("editor = \n"), 0o644)
 	if _, info, err := Load(path); err == nil || !info.Exists {
 		t.Errorf("expected parse error, got info=%+v err=%v", info, err)
+	}
+}
+
+func TestMoveAndTurnOff(t *testing.T) {
+	a, b, c := &Folder{Name: "A"}, &Folder{Name: "B"}, &Folder{Name: "C"}
+	x, y := &Entry{Name: "x"}, &Entry{Name: "y"}
+	s := Structure{Categories: []*Folder{a, b}, Entries: []*Entry{x}}
+	b.Folders = []*Folder{c}
+	b.Entries = []*Entry{x, y}
+	names := func() string {
+		var out []string
+		for _, f := range s.Categories {
+			out = append(out, f.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	if !s.MoveFolder(nil, b, -1) || names() != "B A" {
+		t.Errorf("move up: %s", names())
+	}
+	if s.MoveFolder(nil, b, -1) || s.MoveFolder(nil, a, 1) || names() != "B A" {
+		t.Errorf("moves past the ends must fail: %s", names())
+	}
+	if s.MoveFolder(b, c, 1) || s.MoveFolder(nil, c, -1) {
+		t.Error("a lone folder, or one in another parent, cannot move")
+	}
+	if !s.MoveEntry(b, x, 1) || b.Entries[0] != y || b.Entries[1] != x || s.Entries[0] != x {
+		t.Errorf("entries in B: %v %v", b.Entries[0].Name, b.Entries[1].Name)
+	}
+
+	s.SetTurnedOff("apps", true)
+	s.SetTurnedOff("apps", true)
+	s.SetTurnedOff("other", true)
+	s.SetTurnedOff("other", false)
+	if !reflect.DeepEqual(s.TurnedOff, []string{"apps"}) || !s.IsTurnedOff("apps") || s.IsTurnedOff("other") {
+		t.Errorf("TurnedOff = %v", s.TurnedOff)
 	}
 }
