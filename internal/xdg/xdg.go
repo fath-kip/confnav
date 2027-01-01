@@ -41,8 +41,12 @@ func base(env, fallback string) string {
 }
 
 // WriteFileAtomic writes data to a temporary file next to path and renames
-// it into place, so readers never see a partially written file.
+// it into place, so readers never see a partially written file. If path is a
+// symlink, as in a dotfiles setup, the file it points to is replaced instead.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

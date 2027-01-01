@@ -179,7 +179,7 @@ func writeEntry(b *bytes.Buffer, table string, e *Entry, indent string) {
 }
 
 func comment(b *bytes.Buffer, indent, text string) {
-	for _, l := range strings.Split(text, "\n") {
+	for l := range strings.SplitSeq(text, "\n") {
 		fmt.Fprintf(b, "%s# %s\n", indent, l)
 	}
 }

@@ -202,7 +202,7 @@ func TestNarrowTerminalDropsDescription(t *testing.T) {
 	e.press("enter")
 	e.lacks(t, "DESCRIPTION")
 	e.has(t, "PATH", "hosts")
-	for _, l := range strings.Split(e.screen(), "\n") {
+	for l := range strings.SplitSeq(e.screen(), "\n") {
 		if width(l) > 64 {
 			t.Errorf("line wider than terminal: %q", l)
 		}
@@ -292,6 +292,30 @@ func TestRemoveCatalogEntry(t *testing.T) {
 	e.goTo(t, "DNS")
 	e.press("d")
 	e.has(t, "Remove DNS?", "preferences (shift+p)")
+}
+
+// Renaming a directory entry that doesn't exist yet must not turn it into a file.
+func TestEditKeepsKindOfMissingDirectory(t *testing.T) {
+	e := setup(t, false)
+	dir := filepath.Join(e.etc, "sysctl.d")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	e.goTo(t, "Kernel")
+	e.press("enter")
+	e.goTo(t, "sysctl.d")
+	entry := e.m.current().Entry
+	e.press("r", "enter", "X", "enter", "enter")
+	if entry.Name != "sysctl.dX" || entry.Kind != kind.Dir {
+		t.Errorf("after renaming: name %q, kind %q; want sysctl.dX, dir", entry.Name, entry.Kind)
+	}
+
+	// A new path is looked up again.
+	e.goTo(t, "sysctl.dX")
+	e.press("r", ".conf", "enter", "enter", "enter")
+	if entry.Path != dir+".conf" || entry.Kind != kind.File {
+		t.Errorf("after changing the path: path %q, kind %q; want a file", entry.Path, entry.Kind)
+	}
 }
 
 func TestCopyBuiltinToMyConfigs(t *testing.T) {
@@ -680,7 +704,7 @@ func TestHelpScrolls(t *testing.T) {
 	e.press("G")
 	e.lacks(t, "↓ more below")
 	e.has(t, "never deletes")
-	for _, l := range strings.Split(e.screen(), "\n") {
+	for l := range strings.SplitSeq(e.screen(), "\n") {
 		if width(l) > 80 {
 			t.Errorf("help line wider than the terminal: %q", l)
 		}

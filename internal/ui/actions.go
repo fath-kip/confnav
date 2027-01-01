@@ -423,7 +423,11 @@ func (m *Model) editNode(n *tree.Node) {
 			v[1] = filepath.Base(full)
 		}
 		e.Scanned = e.Scanned && p == e.Path
-		e.Path, e.Name, e.Desc, e.Kind = p, v[1], v[2], kind.Infer(full)
+		// What is not on disk looks like a file, so keep the kind it had.
+		if p != e.Path || fsinfo.Stat(full).State == fsinfo.Present {
+			e.Kind = kind.Infer(full)
+		}
+		e.Path, e.Name, e.Desc = p, v[1], v[2]
 		m.saveConfig("Updated " + e.Name)
 		return nil, nil
 	},
